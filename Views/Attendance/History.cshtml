@@ -1,45 +1,12 @@
-﻿@* @model PagedResult<HistoryRow>
+﻿@model PagedResult<HistoryRow>
+@using Microsoft.AspNetCore.Mvc.Rendering
 @{
     ViewData["Title"] = "History";
-}
-
-<div class="page-header"><h1 class="h3 mb-1">Attendance history</h1></div>
-
-<div class="card">
-    @if (Model.TotalCount == 0)
-    {
-        <div class="card-body text-center text-muted py-5">No attendance taken yet.</div>
-    }
-    else
-    {
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
-                    <tr><th>Date</th><th>Subject</th><th>Teacher</th><th>Present</th><th>Absent</th><th></th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var r in Model.Items)
-                    {
-                        <tr>
-                            <td>@r.Date.ToString("dd MMM yyyy")</td>
-                            <td>@r.Subject</td>
-                            <td>@r.Teacher</td>
-                            <td class="text-success fw-semibold">@r.Present</td>
-                            <td class="text-danger fw-semibold">@r.Absent</td>
-                            <td class="text-end"><a class="btn btn-sm btn-outline-primary" asp-action="Result" asp-route-id="@r.Id">Open</a></td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
-</div>
-
-<partial name="_Pagination" model="Model.ToPagination(new Dictionary<string, string>())" /> *@
-
-                            @model PagedResult<HistoryRow>
-@{
-    ViewData["Title"] = "History";
+    var subjects = ViewBag.Subjects as List<SelectListItem> ?? new List<SelectListItem>();
+    int? selectedSubjectId = ViewBag.SelectedSubjectId as int?;
+    var paginationRoutes = selectedSubjectId.HasValue
+        ? new Dictionary<string, string> { ["subjectId"] = selectedSubjectId.Value.ToString() }
+        : new Dictionary<string, string>();
 }
 
 <style>
@@ -316,6 +283,50 @@
     </div>
 </div>
 
+<div class="his-card his-anim p-3 p-md-4">
+    <form asp-action="History" method="get" class="row g-3 align-items-end">
+        <div class="col-12 col-md-7">
+            <label for="subjectId" class="form-label fw-bold">Filter attendance by subject</label>
+            <select id="subjectId" name="subjectId" class="form-select">
+                <option value="">All subjects</option>
+                @foreach (var subject in subjects)
+                {
+                    if (selectedSubjectId?.ToString() == subject.Value)
+                    {
+                        <option value="@subject.Value" selected>@subject.Text</option>
+                    }
+                    else
+                    {
+                        <option value="@subject.Value">@subject.Text</option>
+                    }
+                }
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <button type="submit" class="btn btn-primary w-100">
+                <i class="bi bi-funnel" aria-hidden="true"></i> Filter
+            </button>
+        </div>
+        <div class="col-6 col-md-3">
+            <a asp-action="History" class="btn btn-outline-secondary w-100">Clear filter</a>
+        </div>
+    </form>
+
+    @if (selectedSubjectId.HasValue)
+    {
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            <a asp-action="ExportSubjectPdf" asp-route-subjectId="@selectedSubjectId.Value"
+               class="btn btn-danger">
+                <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Export PDF
+            </a>
+            <a asp-action="ExportSubjectExcel" asp-route-subjectId="@selectedSubjectId.Value"
+               class="btn btn-success">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Export Excel
+            </a>
+        </div>
+    }
+</div>
+
 <div class="his-card his-anim">
     @if (Model.TotalCount == 0)
     {
@@ -406,55 +417,55 @@
     }
 </div>
 
-<partial name="_Pagination" model="Model.ToPagination(new Dictionary<string, string>())" />
+<partial name="_Pagination" model="Model.ToPagination(paginationRoutes)" />
 
 @section Scripts {
     <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"></script>
     <script>
         (function () {
-            // Purely cosmetic entrance animation. The page is fully visible if anything here fails.
-            function restoreAll() {
-                document.querySelectorAll('.his-anim, .his-table tbody tr, .his-item').forEach(function (el) {
-                    el.style.opacity = '';
-                    el.style.transform = '';
-                });
-            }
+        // Purely cosmetic entrance animation. The page is fully visible if anything here fails.
+        function restoreAll() {
+        document.querySelectorAll('.his-anim, .his-table tbody tr, .his-item').forEach(function (el) {
+        el.style.opacity = '';
+        el.style.transform = '';
+        });
+        }
 
-            try {
-                var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                if (typeof anime === 'undefined' || reduce) { return; }
+        try {
+        var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (typeof anime === 'undefined' || reduce) { return; }
 
-                var tl = anime.timeline({ easing: 'easeOutExpo' });
+        var tl = anime.timeline({ easing: 'easeOutExpo' });
 
-                tl.add({
-                    targets: '.his-banner',
-                    opacity: [0, 1], translateY: [-24, 0], duration: 700
-                })
-                .add({
-                    targets: '.his-card',
-                    opacity: [0, 1], translateY: [20, 0], duration: 600
-                }, '-=400')
-                .add({
-                    targets: '.his-table tbody tr, .his-item',
-                    opacity: [0, 1], translateY: [16, 0],
-                    delay: anime.stagger(50), duration: 500
-                }, '-=300');
+        tl.add({
+        targets: '.his-banner',
+        opacity: [0, 1], translateY: [-24, 0], duration: 700
+        })
+        .add({
+        targets: '.his-card',
+        opacity: [0, 1], translateY: [20, 0], duration: 600
+        }, '-=400')
+        .add({
+        targets: '.his-table tbody tr, .his-item',
+        opacity: [0, 1], translateY: [16, 0],
+        delay: anime.stagger(50), duration: 500
+        }, '-=300');
 
-                // Rate bars grow from zero
-                document.querySelectorAll('.rate-fill').forEach(function (bar) {
-                    var target = bar.style.width;
-                    bar.style.width = '0%';
-                    anime({
-                        targets: bar, width: target,
-                        duration: 900, delay: 600, easing: 'easeOutQuad'
-                    });
-                });
+        // Rate bars grow from zero
+        document.querySelectorAll('.rate-fill').forEach(function (bar) {
+        var target = bar.style.width;
+        bar.style.width = '0%';
+        anime({
+        targets: bar, width: target,
+        duration: 900, delay: 600, easing: 'easeOutQuad'
+        });
+        });
 
-                tl.finished.then(restoreAll);
-                setTimeout(restoreAll, 3000);
-            } catch (err) {
-                restoreAll();
-            }
+        tl.finished.then(restoreAll);
+        setTimeout(restoreAll, 3000);
+        } catch (err) {
+        restoreAll();
+        }
         })();
     </script>
 }

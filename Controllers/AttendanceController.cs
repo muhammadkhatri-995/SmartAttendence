@@ -1,6 +1,11 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ClosedXML.Excel;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using SmartAttendance.Models;
 using SmartAttendance.Web.Data;
 using SmartAttendance.Web.Infrastructure;
@@ -236,11 +241,41 @@ public class AttendanceController : BaseController
 
     // ---------- History ----------
     [HttpGet]
-    public async Task<IActionResult> History(int page = 1, CancellationToken ct = default)
+    public async Task<IActionResult> History(int? subjectId, int page = 1, CancellationToken ct = default)
     {
+        // Only subjects assigned to this CR's class are offered in the filter.
+        var subjects = await _db.TeacherAssignments.AsNoTracking()
+            .Where(a => a.ClassRoomId == ClassId)
+            .Select(a => new
+            {
+                a.SubjectId,
+                a.Subject.SubjectCode,
+                a.Subject.SubjectName
+            })
+            .Distinct()
+            .OrderBy(s => s.SubjectName)
+            .ToListAsync(ct);
+
+        ViewBag.Subjects = subjects.Select(s => new SelectListItem
+        {
+            Value = s.SubjectId.ToString(),
+            Text = $"{s.SubjectCode} - {s.SubjectName}",
+            Selected = subjectId == s.SubjectId
+        }).ToList();
+        ViewBag.SelectedSubjectId = subjectId;
+
         var query = _db.AttendanceSessions.AsNoTracking()
-            .Where(s => s.Status == AttendanceStatus.Submitted && s.TeacherAssignment.ClassRoomId == ClassId)
-            .OrderByDescending(s => s.AttendanceDate).ThenByDescending(s => s.SubmittedAt)
+            .Where(s => s.Status == AttendanceStatus.Submitted &&
+                        s.TeacherAssignment.ClassRoomId == ClassId);
+
+        if (subjectId.HasValue)
+        {
+            query = query.Where(s => s.TeacherAssignment.SubjectId == subjectId.Value);
+        }
+
+        var rows = query
+            .OrderByDescending(s => s.AttendanceDate)
+            .ThenByDescending(s => s.SubmittedAt)
             .Select(s => new HistoryRow
             {
                 Id = s.AttendanceSessionId,
@@ -251,6 +286,203 @@ public class AttendanceController : BaseController
                 Absent = s.Records.Count(r => !r.IsPresent)
             });
 
-        return View(await PagedResult<HistoryRow>.CreateAsync(query, page, PageSize, ct));
+        return View(await PagedResult<HistoryRow>.CreateAsync(rows, page, PageSize, ct));
+    }
+
+    // ---------- Subject attendance export ----------
+    // Shared export query: the class ID always comes from the signed-in CR account.
+    private sealed class SubjectAttendanceExportRow
+    {
+        public DateOnly Date { get; init; }
+        public string RollNumber { get; init; } = string.Empty;
+        public string StudentName { get; init; } = string.Empty;
+        public string TeacherName { get; init; } = string.Empty;
+        public bool IsPresent { get; init; }
+    }
+
+    private async Task<(string SubjectName, string ClassLabel, List<SubjectAttendanceExportRow> Rows)?>
+        LoadSubjectAttendanceForExportAsync(int subjectId, CancellationToken ct)
+    {
+        var assignment = await _db.TeacherAssignments.AsNoTracking()
+            .Where(a => a.ClassRoomId == ClassId && a.SubjectId == subjectId)
+            .Select(a => new
+            {
+                SubjectName = a.Subject.SubjectName,
+                a.ClassRoom.ClassName,
+                a.ClassRoom.Section
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (assignment is null)
+            return null;
+
+        var rows = await _db.AttendanceRecords.AsNoTracking()
+            .Where(r => r.AttendanceSession.Status == AttendanceStatus.Submitted &&
+                        r.AttendanceSession.TeacherAssignment.ClassRoomId == ClassId &&
+                        r.AttendanceSession.TeacherAssignment.SubjectId == subjectId)
+            .OrderBy(r => r.AttendanceSession.AttendanceDate)
+            .ThenBy(r => r.Student.RollNumber)
+            .Select(r => new SubjectAttendanceExportRow
+            {
+                Date = r.AttendanceSession.AttendanceDate,
+                RollNumber = r.Student.RollNumber,
+                StudentName = r.Student.FullName,
+                TeacherName = r.AttendanceSession.TeacherAssignment.Teacher.FullName,
+                IsPresent = r.IsPresent
+            })
+            .ToListAsync(ct);
+
+        return (assignment.SubjectName,
+            $"{assignment.ClassName} - {assignment.Section}", rows);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportSubjectExcel(int subjectId, CancellationToken ct)
+    {
+        var report = await LoadSubjectAttendanceForExportAsync(subjectId, ct);
+        if (report is null)
+            return NotFound();
+
+        var data = report.Value;
+        if (data.Rows.Count == 0)
+        {
+            SetWarning("There are no submitted attendance records for this subject yet.");
+            return RedirectToAction(nameof(History), new { subjectId });
+        }
+
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Attendance");
+
+        sheet.Cell(1, 1).Value = "Subject";
+        sheet.Cell(1, 2).Value = data.SubjectName;
+        sheet.Cell(2, 1).Value = "Class";
+        sheet.Cell(2, 2).Value = data.ClassLabel;
+        sheet.Cell(3, 1).Value = "Generated";
+        sheet.Cell(3, 2).Value = DateTime.Now;
+        sheet.Cell(3, 2).Style.DateFormat.Format = "dd MMM yyyy HH:mm";
+
+        sheet.Cell(5, 1).Value = "Date";
+        sheet.Cell(5, 2).Value = "Roll Number";
+        sheet.Cell(5, 3).Value = "Student Name";
+        sheet.Cell(5, 4).Value = "Teacher";
+        sheet.Cell(5, 5).Value = "Status";
+
+        var header = sheet.Range(5, 1, 5, 5);
+        header.Style.Font.Bold = true;
+        header.Style.Fill.BackgroundColor = XLColor.LightGray;
+
+        var rowNumber = 6;
+        foreach (var item in data.Rows)
+        {
+            sheet.Cell(rowNumber, 1).Value = item.Date.ToDateTime(TimeOnly.MinValue);
+            sheet.Cell(rowNumber, 1).Style.DateFormat.Format = "dd MMM yyyy";
+            sheet.Cell(rowNumber, 2).Value = item.RollNumber;
+            sheet.Cell(rowNumber, 3).Value = item.StudentName;
+            sheet.Cell(rowNumber, 4).Value = item.TeacherName;
+            sheet.Cell(rowNumber, 5).Value = item.IsPresent ? "Present" : "Absent";
+            rowNumber++;
+        }
+
+        sheet.Columns(1, 5).AdjustToContents();
+        sheet.SheetView.FreezeRows(5);
+        sheet.Range(5, 1, rowNumber - 1, 5).SetAutoFilter();
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+
+        var safeSubject = string.Concat(data.SubjectName
+            .Where(ch => !Path.GetInvalidFileNameChars().Contains(ch))).Trim();
+        return File(stream.ToArray(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"Attendance_{safeSubject}_{subjectId}.xlsx");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportSubjectPdf(int subjectId, CancellationToken ct)
+    {
+        var report = await LoadSubjectAttendanceForExportAsync(subjectId, ct);
+        if (report is null)
+            return NotFound();
+
+        var data = report.Value;
+        if (data.Rows.Count == 0)
+        {
+            SetWarning("There are no submitted attendance records for this subject yet.");
+            return RedirectToAction(nameof(History), new { subjectId });
+        }
+
+        QuestPDF.Settings.License = LicenseType.Community;
+
+        var pdf = Document.Create(document =>
+        {
+            document.Page(page =>
+            {
+                page.Size(PageSizes.A4.Landscape());
+                page.Margin(28);
+                page.DefaultTextStyle(style => style.FontSize(9));
+
+                page.Header().Column(column =>
+                {
+                    column.Item().Text(data.SubjectName).FontSize(20).Bold();
+                    column.Item().Text($"Attendance Report | {data.ClassLabel}");
+                    column.Item().Text($"Generated: {DateTime.Now:dd MMM yyyy HH:mm}");
+                });
+
+                page.Content().PaddingTop(16).Table(table =>
+                {
+                    table.ColumnsDefinition(columns =>
+                    {
+                        columns.RelativeColumn(1.2f);
+                        columns.RelativeColumn(1.2f);
+                        columns.RelativeColumn(2.2f);
+                        columns.RelativeColumn(2f);
+                        columns.RelativeColumn(1f);
+                    });
+
+                    table.Header(header =>
+                    {
+                        header.Cell().Element(ExportHeaderCell).Text("Date");
+                        header.Cell().Element(ExportHeaderCell).Text("Roll Number");
+                        header.Cell().Element(ExportHeaderCell).Text("Student Name");
+                        header.Cell().Element(ExportHeaderCell).Text("Teacher");
+                        header.Cell().Element(ExportHeaderCell).Text("Status");
+                    });
+
+                    foreach (var item in data.Rows)
+                    {
+                        table.Cell().Element(ExportBodyCell).Text(item.Date.ToString("dd MMM yyyy"));
+                        table.Cell().Element(ExportBodyCell).Text(item.RollNumber);
+                        table.Cell().Element(ExportBodyCell).Text(item.StudentName);
+                        table.Cell().Element(ExportBodyCell).Text(item.TeacherName);
+                        table.Cell().Element(ExportBodyCell)
+                            .Text(item.IsPresent ? "Present" : "Absent");
+                    }
+                });
+
+                page.Footer().AlignCenter().Text(text =>
+                {
+                    text.Span("Page ");
+                    text.CurrentPageNumber();
+                    text.Span(" of ");
+                    text.TotalPages();
+                });
+            });
+        }).GeneratePdf();
+
+        var safeSubject = string.Concat(data.SubjectName
+            .Where(ch => !Path.GetInvalidFileNameChars().Contains(ch))).Trim();
+        return File(pdf, "application/pdf", $"Attendance_{safeSubject}_{subjectId}.pdf");
+    }
+
+    private static IContainer ExportHeaderCell(IContainer container)
+    {
+        return container.Background(Colors.Grey.Lighten2)
+            .Padding(5).DefaultTextStyle(style => style.SemiBold());
+    }
+
+    private static IContainer ExportBodyCell(IContainer container)
+    {
+        return container.BorderBottom(1)
+            .BorderColor(Colors.Grey.Lighten2).Padding(5);
     }
 }
