@@ -10,7 +10,7 @@ using SmartAttendance.Web.ViewModels;
 
 namespace SmartAttendance.Web.Controllers;
 
-[Authorize]
+[Authorize(Roles = Roles.ClassRep)]
 public class AttendanceController : BaseController
 {
     private const int PageSize = 15;
@@ -26,6 +26,8 @@ public class AttendanceController : BaseController
         _logger = logger;
     }
 
+    protected override bool RequiresClass => true;
+
     // ---------- Today's lectures ----------
     [HttpGet]
     public async Task<IActionResult> Index(DateOnly? date, CancellationToken ct)
@@ -34,12 +36,8 @@ public class AttendanceController : BaseController
         var d = date ?? today;
         if (d > today) d = today;
 
-        var cls = await _db.CurrentClassAsync(ct);
-        if (cls is null)
-        {
-            SetWarning("Create your class first.");
-            return RedirectToAction("Create", "Classes");
-        }
+        var cls = await _db.FindActiveClassAsync(ClassId, ct);
+        if (cls is null) return ClassUnavailable();
 
         var dow = d.DayOfWeek;
         var slots = await _db.TimetableSlots.AsNoTracking()
@@ -74,7 +72,8 @@ public class AttendanceController : BaseController
         }
 
         var a = await _db.TeacherAssignments.AsNoTracking()
-            .Where(x => x.TeacherAssignmentId == assignmentId && x.IsActive)
+            .Where(x => x.TeacherAssignmentId == assignmentId && x.IsActive &&
+                        x.ClassRoomId == ClassId && x.ClassRoom.IsActive)
             .Select(x => new
             {
                 x.ClassRoomId,
@@ -125,7 +124,8 @@ public class AttendanceController : BaseController
         }
 
         var assignment = await _db.TeacherAssignments.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.TeacherAssignmentId == assignmentId && x.IsActive, ct);
+            .FirstOrDefaultAsync(x => x.TeacherAssignmentId == assignmentId && x.IsActive &&
+                                      x.ClassRoomId == ClassId && x.ClassRoom.IsActive, ct);
         if (assignment is null) return NotFound();
 
         // Only students of this class count; ids from the browser are never trusted.
@@ -195,7 +195,7 @@ public class AttendanceController : BaseController
     public async Task<IActionResult> Result(int id, CancellationToken ct)
     {
         var s = await _db.AttendanceSessions.AsNoTracking()
-            .Where(x => x.AttendanceSessionId == id)
+            .Where(x => x.AttendanceSessionId == id && x.TeacherAssignment.ClassRoomId == ClassId)
             .Select(x => new
             {
                 x.AttendanceDate,
@@ -239,7 +239,7 @@ public class AttendanceController : BaseController
     public async Task<IActionResult> History(int page = 1, CancellationToken ct = default)
     {
         var query = _db.AttendanceSessions.AsNoTracking()
-            .Where(s => s.Status == AttendanceStatus.Submitted)
+            .Where(s => s.Status == AttendanceStatus.Submitted && s.TeacherAssignment.ClassRoomId == ClassId)
             .OrderByDescending(s => s.AttendanceDate).ThenByDescending(s => s.SubmittedAt)
             .Select(s => new HistoryRow
             {

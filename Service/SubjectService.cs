@@ -19,9 +19,9 @@ public class SubjectService : ISubjectService
     }
 
     public async Task<PagedResult<SubjectListItem>> ListAsync(
-        string? search, string status, int page, int pageSize, CancellationToken ct = default)
+        int classId, string? search, string status, int page, int pageSize, CancellationToken ct = default)
     {
-        var query = _db.Subjects.AsNoTracking();
+        var query = _db.Subjects.AsNoTracking().Where(s => s.ClassRoomId == classId);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -51,9 +51,9 @@ public class SubjectService : ISubjectService
         return await PagedResult<SubjectListItem>.CreateAsync(projected, page, pageSize, ct);
     }
 
-    public Task<SubjectDetailsViewModel?> GetDetailsAsync(int id, CancellationToken ct = default) =>
+    public Task<SubjectDetailsViewModel?> GetDetailsAsync(int classId, int id, CancellationToken ct = default) =>
         _db.Subjects.AsNoTracking()
-            .Where(s => s.SubjectId == id)
+            .Where(s => s.SubjectId == id && s.ClassRoomId == classId)
             .Select(s => new SubjectDetailsViewModel
             {
                 Id = s.SubjectId,
@@ -67,9 +67,9 @@ public class SubjectService : ISubjectService
             })
             .FirstOrDefaultAsync(ct);
 
-    public Task<SubjectFormViewModel?> GetFormAsync(int id, CancellationToken ct = default) =>
+    public Task<SubjectFormViewModel?> GetFormAsync(int classId, int id, CancellationToken ct = default) =>
         _db.Subjects.AsNoTracking()
-            .Where(s => s.SubjectId == id)
+            .Where(s => s.SubjectId == id && s.ClassRoomId == classId)
             .Select(s => new SubjectFormViewModel
             {
                 Id = s.SubjectId,
@@ -79,15 +79,16 @@ public class SubjectService : ISubjectService
             })
             .FirstOrDefaultAsync(ct);
 
-    public async Task<ServiceResult> CreateAsync(SubjectFormViewModel model, CancellationToken ct = default)
+    public async Task<ServiceResult> CreateAsync(int classId, SubjectFormViewModel model, CancellationToken ct = default)
     {
         var code = model.SubjectCode.Trim().ToUpperInvariant();
 
-        if (await _db.Subjects.AnyAsync(s => s.SubjectCode == code, ct))
-            return ServiceResult.Fail($"A subject with code '{code}' already exists.");
+        if (await _db.Subjects.AnyAsync(s => s.ClassRoomId == classId && s.SubjectCode == code, ct))
+            return ServiceResult.Fail($"A subject with code '{code}' already exists in your class.");
 
         _db.Subjects.Add(new Subject
         {
+            ClassRoomId = classId,
             SubjectCode = code,
             SubjectName = model.SubjectName.Trim(),
             Description = Clean(model.Description)
@@ -96,15 +97,16 @@ public class SubjectService : ISubjectService
         return await SaveAsync(code, ct);
     }
 
-    public async Task<ServiceResult> UpdateAsync(SubjectFormViewModel model, CancellationToken ct = default)
+    public async Task<ServiceResult> UpdateAsync(int classId, SubjectFormViewModel model, CancellationToken ct = default)
     {
-        var subject = await _db.Subjects.FirstOrDefaultAsync(s => s.SubjectId == model.Id, ct);
+        var subject = await _db.Subjects
+            .FirstOrDefaultAsync(s => s.SubjectId == model.Id && s.ClassRoomId == classId, ct);
         if (subject is null) return ServiceResult.NotFound();
 
         var code = model.SubjectCode.Trim().ToUpperInvariant();
 
-        if (await _db.Subjects.AnyAsync(s => s.SubjectCode == code && s.SubjectId != model.Id, ct))
-            return ServiceResult.Fail($"A subject with code '{code}' already exists.");
+        if (await _db.Subjects.AnyAsync(s => s.ClassRoomId == classId && s.SubjectCode == code && s.SubjectId != model.Id, ct))
+            return ServiceResult.Fail($"A subject with code '{code}' already exists in your class.");
 
         subject.SubjectCode = code;
         subject.SubjectName = model.SubjectName.Trim();
@@ -113,9 +115,9 @@ public class SubjectService : ISubjectService
         return await SaveAsync(code, ct);
     }
 
-    public async Task<ServiceResult> SetActiveAsync(int id, bool isActive, CancellationToken ct = default)
+    public async Task<ServiceResult> SetActiveAsync(int classId, int id, bool isActive, CancellationToken ct = default)
     {
-        var subject = await _db.Subjects.FirstOrDefaultAsync(s => s.SubjectId == id, ct);
+        var subject = await _db.Subjects.FirstOrDefaultAsync(s => s.SubjectId == id && s.ClassRoomId == classId, ct);
         if (subject is null) return ServiceResult.NotFound();
 
         subject.IsActive = isActive;
@@ -123,14 +125,14 @@ public class SubjectService : ISubjectService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult> DeleteAsync(int id, CancellationToken ct = default)
+    public async Task<ServiceResult> DeleteAsync(int classId, int id, CancellationToken ct = default)
     {
-        var subject = await _db.Subjects.FirstOrDefaultAsync(s => s.SubjectId == id, ct);
+        var subject = await _db.Subjects.FirstOrDefaultAsync(s => s.SubjectId == id && s.ClassRoomId == classId, ct);
         if (subject is null) return ServiceResult.NotFound();
 
         if (await _db.TeacherAssignments.AnyAsync(a => a.SubjectId == id, ct))
             return ServiceResult.Fail(
-                "This subject is used by teacher assignments and cannot be deleted. Deactivate it instead.");
+                "This subject is used in your timetable or attendance history and cannot be deleted. Deactivate it instead.");
 
         _db.Subjects.Remove(subject);
 
@@ -155,8 +157,7 @@ public class SubjectService : ISubjectService
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
-            // Two admins saving the same code at once: the database constraint catches it.
-            return ServiceResult.Fail($"A subject with code '{code}' already exists.");
+            return ServiceResult.Fail($"A subject with code '{code}' already exists in your class.");
         }
     }
 

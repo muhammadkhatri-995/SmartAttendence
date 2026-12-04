@@ -17,6 +17,18 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
     public void Configure(EntityTypeBuilder<ApplicationUser> b)
     {
         b.Property(u => u.FullName).HasMaxLength(150).IsRequired();
+
+        // A seat is only 1 or 2, and only a user linked to a class can hold one.
+        b.ToTable("AspNetUsers", t =>
+            t.HasCheckConstraint("CK_Users_CrSlot",
+                @"""CrSlot"" IS NULL OR (""CrSlot"" IN (1, 2) AND ""ClassRoomId"" IS NOT NULL)"));
+
+        // At most 2 CRs per class: each class has only seat 1 and seat 2, and a seat can be used once.
+        // (NULLs are distinct in PostgreSQL, so admins and deactivated CRs are not affected.)
+        b.HasIndex(u => new { u.ClassRoomId, u.CrSlot }).IsUnique();
+
+        b.HasOne(u => u.ClassRoom).WithMany()
+         .HasForeignKey(u => u.ClassRoomId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -35,9 +47,13 @@ public class TeacherConfiguration : IEntityTypeConfiguration<Teacher>
         b.Property(x => x.Email).HasMaxLength(256);
         b.Property(x => x.PhoneNumber).HasMaxLength(20).IsRequired();
 
-        b.HasIndex(x => x.Email).IsUnique();
+        // Teachers are private to a class: the same WhatsApp number may exist in two different classes.
+        b.HasIndex(x => new { x.ClassRoomId, x.PhoneNumber }).IsUnique();
         b.HasIndex(x => x.FullName);
         b.HasIndex(x => x.ApplicationUserId).IsUnique(); // multiple NULLs are allowed in PostgreSQL
+
+        b.HasOne(x => x.ClassRoom).WithMany()
+         .HasForeignKey(x => x.ClassRoomId).OnDelete(DeleteBehavior.Restrict);
 
         // One-to-one (optional). Deleting a user never deletes the teacher profile.
         b.HasOne(x => x.ApplicationUser)
@@ -59,8 +75,12 @@ public class SubjectConfiguration : IEntityTypeConfiguration<Subject>
         b.Property(x => x.SubjectName).HasMaxLength(150).IsRequired();
         b.Property(x => x.Description).HasMaxLength(500);
 
-        b.HasIndex(x => x.SubjectCode).IsUnique();
+        // Subject codes are unique inside a class, not across the whole service.
+        b.HasIndex(x => new { x.ClassRoomId, x.SubjectCode }).IsUnique();
         b.HasIndex(x => x.SubjectName);
+
+        b.HasOne(x => x.ClassRoom).WithMany()
+         .HasForeignKey(x => x.ClassRoomId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

@@ -41,7 +41,8 @@ public class DbSeeder
 
         await SeedRolesAsync();
         await SeedSettingsAsync(ct);
-        await SeedUsersAsync();
+        await SeedAdminAsync();
+        await AssignLegacyRowsAsync(ct);
     }
 
     private async Task SeedRolesAsync()
@@ -75,21 +76,16 @@ public class DbSeeder
         _logger.LogInformation("Seeded {Count} default application setting(s)", missing.Count);
     }
 
-    private async Task SeedUsersAsync()
+    /// <summary>Only the administrator is seeded. CR accounts are created by the admin in the app.</summary>
+    private async Task SeedAdminAsync()
     {
-        await SeedUserAsync(_options.AdminEmail, _options.AdminPassword, _options.AdminFullName);
-        await SeedUserAsync(_options.CrEmail, _options.CrPassword, _options.CrFullName);
-    }
-
-    private async Task SeedUserAsync(string? emailInput, string? password, string fullName)
-    {
-        if (string.IsNullOrWhiteSpace(emailInput) || string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(_options.AdminEmail) || string.IsNullOrWhiteSpace(_options.AdminPassword))
         {
-            _logger.LogInformation("User seed skipped: email or password not configured.");
+            _logger.LogInformation("Admin seed skipped: email or password not configured.");
             return;
         }
 
-        var email = emailInput.Trim();
+        var email = _options.AdminEmail.Trim();
         var user = await _userManager.FindByEmailAsync(email);
 
         if (user is null)
@@ -99,26 +95,26 @@ public class DbSeeder
                 UserName = email,
                 Email = email,
                 EmailConfirmed = true,
-                FullName = fullName,
+                FullName = _options.AdminFullName,
                 IsActive = true
             };
 
-            var create = await _userManager.CreateAsync(user, password);
+            var create = await _userManager.CreateAsync(user, _options.AdminPassword);
             if (!create.Succeeded)
             {
                 // Log Identity's descriptions only: never log the password itself.
-                _logger.LogError("User seed failed for {Email}: {Errors}", email,
+                _logger.LogError("Admin seed failed for {Email}: {Errors}", email,
                     string.Join("; ", create.Errors.Select(e => e.Description)));
                 return;
             }
 
-            _logger.LogInformation("Created user {Email}", email);
+            _logger.LogInformation("Created admin {Email}", email);
         }
         else if (!user.IsActive)
         {
             user.IsActive = true;
             await _userManager.UpdateAsync(user);
-            _logger.LogInformation("Re-activated user {Email}", email);
+            _logger.LogInformation("Re-activated admin {Email}", email);
         }
 
         if (!await _userManager.IsInRoleAsync(user, Roles.Admin))
@@ -128,5 +124,32 @@ public class DbSeeder
                 _logger.LogError("Could not add {Email} to role: {Errors}", email,
                     string.Join("; ", add.Errors.Select(e => e.Description)));
         }
+    }
+
+    /// <summary>
+    /// Before multi-class support the app had one class. Teachers and subjects created back then have no
+    /// class yet; give them to the oldest class once. New rows always get a class, so this is a no-op later.
+    /// </summary>
+    private async Task AssignLegacyRowsAsync(CancellationToken ct)
+    {
+        var firstClassId = await _db.ClassRooms
+            .OrderBy(c => c.ClassRoomId)
+            .Select(c => (int?)c.ClassRoomId)
+            .FirstOrDefaultAsync(ct);
+
+        if (firstClassId is null) return;
+
+        var teachers = await _db.Teachers
+            .Where(t => t.ClassRoomId == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.ClassRoomId, firstClassId), ct);
+
+        var subjects = await _db.Subjects
+            .Where(s => s.ClassRoomId == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ClassRoomId, firstClassId), ct);
+
+        if (teachers + subjects > 0)
+            _logger.LogInformation(
+                "Assigned {Teachers} teacher(s) and {Subjects} subject(s) to class {ClassRoomId}",
+                teachers, subjects, firstClassId);
     }
 }

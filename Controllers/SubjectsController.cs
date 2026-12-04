@@ -1,19 +1,21 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using SmartAttendance.Web.Authorization;
 using SmartAttendance.Web.Infrastructure;
+using SmartAttendance.Web.Models;
 using SmartAttendance.Web.Services.Interfaces;
 using SmartAttendance.Web.ViewModels;
 
 namespace SmartAttendance.Web.Controllers;
 
-[Authorize(Policy = PolicyNames.AdminOnly)]
+[Authorize(Roles = Roles.ClassRep)]
 public class SubjectsController : BaseController
 {
     private const int PageSize = 10;
     private readonly ISubjectService _subjects;
 
     public SubjectsController(ISubjectService subjects) => _subjects = subjects;
+
+    protected override bool RequiresClass => true;
 
     [HttpGet]
     public async Task<IActionResult> Index(string? search, string? status, int page = 1, CancellationToken ct = default)
@@ -23,16 +25,9 @@ public class SubjectsController : BaseController
         {
             Search = search?.Trim(),
             Status = normalized,
-            Result = await _subjects.ListAsync(search, normalized, page, PageSize, ct)
+            Result = await _subjects.ListAsync(ClassId, search, normalized, page, PageSize, ct)
         };
         return View(vm);
-    }
-
-    [HttpGet]
-    public async Task<IActionResult> Details(int id, CancellationToken ct)
-    {
-        var vm = await _subjects.GetDetailsAsync(id, ct);
-        return vm is null ? NotFound() : View(vm);
     }
 
     [HttpGet]
@@ -43,7 +38,7 @@ public class SubjectsController : BaseController
     {
         if (!ModelState.IsValid) return View(model);
 
-        var result = await _subjects.CreateAsync(model, ct);
+        var result = await _subjects.CreateAsync(ClassId, model, ct);
         if (!result.Succeeded)
         {
             ModelState.AddModelError(string.Empty, result.Error!);
@@ -57,7 +52,7 @@ public class SubjectsController : BaseController
     [HttpGet]
     public async Task<IActionResult> Edit(int id, CancellationToken ct)
     {
-        var vm = await _subjects.GetFormAsync(id, ct);
+        var vm = await _subjects.GetFormAsync(ClassId, id, ct);
         return vm is null ? NotFound() : View(vm);
     }
 
@@ -67,7 +62,7 @@ public class SubjectsController : BaseController
         if (id != model.Id) return BadRequest();
         if (!ModelState.IsValid) return View(model);
 
-        var result = await _subjects.UpdateAsync(model, ct);
+        var result = await _subjects.UpdateAsync(ClassId, model, ct);
         if (result.IsNotFound) return NotFound();
         if (!result.Succeeded)
         {
@@ -88,7 +83,7 @@ public class SubjectsController : BaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var result = await _subjects.DeleteAsync(id, ct);
+        var result = await _subjects.DeleteAsync(ClassId, id, ct);
         if (result.IsNotFound) return NotFound();
 
         if (result.Succeeded) SetSuccess("Subject was deleted.");
@@ -99,7 +94,7 @@ public class SubjectsController : BaseController
 
     private async Task<IActionResult> ToggleAsync(int id, bool active, CancellationToken ct)
     {
-        var result = await _subjects.SetActiveAsync(id, active, ct);
+        var result = await _subjects.SetActiveAsync(ClassId, id, active, ct);
         if (result.IsNotFound) return NotFound();
 
         SetSuccess(active ? "Subject was activated." : "Subject was deactivated.");

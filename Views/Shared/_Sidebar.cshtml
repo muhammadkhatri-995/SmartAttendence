@@ -11,6 +11,7 @@
             : string.Empty;
 
     var isAdmin = User.IsInRole(Roles.Admin);
+    var isCr = User.IsInRole(Roles.ClassRep);
     var fullName = User.GetFullName();
     var roleLabel = User.GetRoleLabel();
     var initial = string.IsNullOrWhiteSpace(fullName) ? "U" : char.ToUpperInvariant(fullName.Trim()[0]).ToString();
@@ -325,60 +326,75 @@
     <div class="p-2 flex-grow-1">
         <ul class="nav nav-pills flex-column gap-1">
 
-            <li class="sb-group">Attendance</li>
-
-            <li class="nav-item">
-                <a class="nav-link d-flex align-items-center gap-2 @Active("Attendance", "Index")"
-                   asp-controller="Attendance" asp-action="Index">
-                    <i class="bi bi-check2-square"></i> Take attendance
-                </a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link d-flex align-items-center gap-2 @Active("Attendance", "History")"
-                   asp-controller="Attendance" asp-action="History">
-                    <i class="bi bi-clock-history"></i> History
-                </a>
-            </li>
-
-            <li class="sb-group">Manage</li>
-
-            @if (isAdmin)
+            @if (isCr)
             {
+                <li class="sb-group">Attendance</li>
+
                 <li class="nav-item">
-                    <a class="nav-link d-flex align-items-center gap-2 @Active("Classes")"
-                       asp-controller="Classes" asp-action="Index">
-                        <i class="bi bi-mortarboard"></i> Classes
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Attendance", "Index")"
+                       asp-controller="Attendance" asp-action="Index">
+                        <i class="bi bi-check2-square"></i> Take attendance
                     </a>
                 </li>
-            }
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Attendance", "History")"
+                       asp-controller="Attendance" asp-action="History">
+                        <i class="bi bi-clock-history"></i> History
+                    </a>
+                </li>
 
-            <li class="nav-item">
-                <a class="nav-link d-flex align-items-center gap-2 @Active("Students")"
-                   asp-controller="Students" asp-action="Index">
-                    <i class="bi bi-people"></i> Students
-                </a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link d-flex align-items-center gap-2 @Active("Teachers")"
-                   asp-controller="Teachers" asp-action="Index">
-                    <i class="bi bi-person-workspace"></i> Teachers
-                </a>
-            </li>
+                <li class="sb-group">Manage</li>
 
-            @if (isAdmin)
-            {
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Students")"
+                       asp-controller="Students" asp-action="Index">
+                        <i class="bi bi-people"></i> Students
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Teachers")"
+                       asp-controller="Teachers" asp-action="Index">
+                        <i class="bi bi-person-workspace"></i> Teachers
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link d-flex align-items-center gap-2 @Active("Subjects")"
                        asp-controller="Subjects" asp-action="Index">
                         <i class="bi bi-journal-bookmark"></i> Subjects
                     </a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Timetable")"
+                       asp-controller="Timetable" asp-action="Index">
+                        <i class="bi bi-calendar3"></i> Timetable
+                    </a>
+                </li>
             }
 
+            @if (isAdmin)
+            {
+                <li class="sb-group">Administration</li>
+
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Classes")"
+                       asp-controller="Classes" asp-action="Index">
+                        <i class="bi bi-mortarboard"></i> Classes
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link d-flex align-items-center gap-2 @Active("Crs")"
+                       asp-controller="Crs" asp-action="Index">
+                        <i class="bi bi-person-badge"></i> Class representatives
+                    </a>
+                </li>
+            }
+
+            <li class="sb-group">Account</li>
+
             <li class="nav-item">
-                <a class="nav-link d-flex align-items-center gap-2 @Active("Timetable")"
-                   asp-controller="Timetable" asp-action="Index">
-                    <i class="bi bi-calendar3"></i> Timetable
+                <a class="nav-link d-flex align-items-center gap-2 @Active("Profile")"
+                   asp-controller="Profile" asp-action="ChangePassword">
+                    <i class="bi bi-key"></i> Change password
                 </a>
             </li>
         </ul>

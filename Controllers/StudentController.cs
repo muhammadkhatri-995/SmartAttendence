@@ -9,7 +9,7 @@ using SmartAttendance.Web.ViewModels;
 
 namespace SmartAttendance.Web.Controllers;
 
-[Authorize]
+[Authorize(Roles = Roles.ClassRep)]
 public class StudentsController : BaseController
 {
     // "roll name", "roll,name" or "roll<TAB>name" (what you get when pasting from Excel)
@@ -24,15 +24,13 @@ public class StudentsController : BaseController
         _logger = logger;
     }
 
+    protected override bool RequiresClass => true;
+
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
     {
-        var cls = await _db.CurrentClassAsync(ct);
-        if (cls is null)
-        {
-            SetWarning("Create your class first.");
-            return RedirectToAction("Create", "Classes");
-        }
+        var cls = await _db.FindActiveClassAsync(ClassId, ct);
+        if (cls is null) return ClassUnavailable();
 
         var students = await _db.Students.AsNoTracking()
             .Where(s => s.ClassRoomId == cls.ClassRoomId)
@@ -45,8 +43,8 @@ public class StudentsController : BaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Add(string? bulkText, CancellationToken ct)
     {
-        var cls = await _db.CurrentClassAsync(ct);
-        if (cls is null) return RedirectToAction("Create", "Classes");
+        var cls = await _db.FindActiveClassAsync(ClassId, ct);
+        if (cls is null) return ClassUnavailable();
 
         if (string.IsNullOrWhiteSpace(bulkText))
         {
@@ -108,7 +106,9 @@ public class StudentsController : BaseController
     [HttpGet]
     public async Task<IActionResult> Edit(int id, CancellationToken ct)
     {
-        var s = await _db.Students.AsNoTracking().FirstOrDefaultAsync(x => x.StudentId == id, ct);
+        var s = await _db.Students.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.StudentId == id && x.ClassRoomId == ClassId, ct);
+
         return s is null
             ? NotFound()
             : View(new StudentEditViewModel { Id = s.StudentId, RollNumber = s.RollNumber, FullName = s.FullName });
@@ -120,7 +120,7 @@ public class StudentsController : BaseController
         if (id != model.Id) return BadRequest();
         if (!ModelState.IsValid) return View(model);
 
-        var s = await _db.Students.FirstOrDefaultAsync(x => x.StudentId == id, ct);
+        var s = await _db.Students.FirstOrDefaultAsync(x => x.StudentId == id && x.ClassRoomId == ClassId, ct);
         if (s is null) return NotFound();
 
         var roll = model.RollNumber.Trim();
@@ -141,7 +141,7 @@ public class StudentsController : BaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Toggle(int id, CancellationToken ct)
     {
-        var s = await _db.Students.FirstOrDefaultAsync(x => x.StudentId == id, ct);
+        var s = await _db.Students.FirstOrDefaultAsync(x => x.StudentId == id && x.ClassRoomId == ClassId, ct);
         if (s is null) return NotFound();
 
         s.IsActive = !s.IsActive;
@@ -154,7 +154,7 @@ public class StudentsController : BaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var s = await _db.Students.FirstOrDefaultAsync(x => x.StudentId == id, ct);
+        var s = await _db.Students.FirstOrDefaultAsync(x => x.StudentId == id && x.ClassRoomId == ClassId, ct);
         if (s is null) return NotFound();
 
         if (await _db.AttendanceRecords.AnyAsync(r => r.StudentId == id, ct))

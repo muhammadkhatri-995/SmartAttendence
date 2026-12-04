@@ -8,17 +8,29 @@ using SmartAttendance.Web.ViewModels;
 
 namespace SmartAttendance.Web.Controllers;
 
-[Authorize]
+[Authorize(Roles = Roles.ClassRep)]
 public class TeachersController : BaseController
 {
     private const string BadPhone = "Invalid WhatsApp number. Example: 03001234567 or +923001234567.";
-    private readonly AppDbContext _db;
+    private const string DuplicatePhone = "A teacher with this WhatsApp number already exists in your class.";
 
-    public TeachersController(AppDbContext db) => _db = db;
+    private readonly AppDbContext _db;
+    private readonly ILogger<TeachersController> _logger;
+
+    public TeachersController(AppDbContext db, ILogger<TeachersController> logger)
+    {
+        _db = db;
+        _logger = logger;
+    }
+
+    protected override bool RequiresClass => true;
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct) =>
-        View(await _db.Teachers.AsNoTracking().OrderBy(t => t.FullName).ToListAsync(ct));
+        View(await _db.Teachers.AsNoTracking()
+            .Where(t => t.ClassRoomId == ClassId)
+            .OrderBy(t => t.FullName)
+            .ToListAsync(ct));
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Add(TeacherFormViewModel model, CancellationToken ct)
@@ -36,7 +48,18 @@ public class TeachersController : BaseController
             return RedirectToAction(nameof(Index));
         }
 
-        _db.Teachers.Add(new Teacher { FullName = model.FullName.Trim(), PhoneNumber = phone });
+        if (await _db.Teachers.AnyAsync(t => t.ClassRoomId == ClassId && t.PhoneNumber == phone, ct))
+        {
+            SetError(DuplicatePhone);
+            return RedirectToAction(nameof(Index));
+        }
+
+        _db.Teachers.Add(new Teacher
+        {
+            ClassRoomId = ClassId,
+            FullName = model.FullName.Trim(),
+            PhoneNumber = phone
+        });
 
         try
         {
@@ -44,7 +67,8 @@ public class TeachersController : BaseController
         }
         catch (DbUpdateException ex)
         {
-            SetError("Could not save the teacher: " + ex.GetBaseException().Message);
+            _logger.LogError(ex, "Teacher add failed");
+            SetError(ex.IsUniqueViolation() ? DuplicatePhone : "Could not save the teacher. Please try again.");
             return RedirectToAction(nameof(Index));
         }
 
@@ -55,7 +79,9 @@ public class TeachersController : BaseController
     [HttpGet]
     public async Task<IActionResult> Edit(int id, CancellationToken ct)
     {
-        var t = await _db.Teachers.AsNoTracking().FirstOrDefaultAsync(x => x.TeacherId == id, ct);
+        var t = await _db.Teachers.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.TeacherId == id && x.ClassRoomId == ClassId, ct);
+
         return t is null
             ? NotFound()
             : View(new TeacherFormViewModel { Id = t.TeacherId, FullName = t.FullName, PhoneNumber = t.PhoneNumber });
@@ -74,12 +100,27 @@ public class TeachersController : BaseController
             return View(model);
         }
 
-        var t = await _db.Teachers.FirstOrDefaultAsync(x => x.TeacherId == id, ct);
+        var t = await _db.Teachers.FirstOrDefaultAsync(x => x.TeacherId == id && x.ClassRoomId == ClassId, ct);
         if (t is null) return NotFound();
+
+        if (await _db.Teachers.AnyAsync(x => x.ClassRoomId == ClassId && x.PhoneNumber == phone && x.TeacherId != id, ct))
+        {
+            ModelState.AddModelError(nameof(model.PhoneNumber), DuplicatePhone);
+            return View(model);
+        }
 
         t.FullName = model.FullName.Trim();
         t.PhoneNumber = phone;
-        await _db.SaveChangesAsync(ct);
+
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            ModelState.AddModelError(nameof(model.PhoneNumber), DuplicatePhone);
+            return View(model);
+        }
 
         SetSuccess("Teacher updated.");
         return RedirectToAction(nameof(Index));
@@ -88,7 +129,7 @@ public class TeachersController : BaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Toggle(int id, CancellationToken ct)
     {
-        var t = await _db.Teachers.FirstOrDefaultAsync(x => x.TeacherId == id, ct);
+        var t = await _db.Teachers.FirstOrDefaultAsync(x => x.TeacherId == id && x.ClassRoomId == ClassId, ct);
         if (t is null) return NotFound();
 
         t.IsActive = !t.IsActive;
@@ -100,7 +141,7 @@ public class TeachersController : BaseController
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var t = await _db.Teachers.FirstOrDefaultAsync(x => x.TeacherId == id, ct);
+        var t = await _db.Teachers.FirstOrDefaultAsync(x => x.TeacherId == id && x.ClassRoomId == ClassId, ct);
         if (t is null) return NotFound();
 
         if (await _db.TeacherAssignments.AnyAsync(a => a.TeacherId == id, ct))

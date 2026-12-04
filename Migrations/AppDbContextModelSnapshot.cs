@@ -181,9 +181,15 @@ namespace SmartAttendance.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ClassRoomId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
+
+                    b.Property<int?>("CrSlot")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -245,7 +251,13 @@ namespace SmartAttendance.Migrations
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
 
-                    b.ToTable("AspNetUsers", (string)null);
+                    b.HasIndex("ClassRoomId", "CrSlot")
+                        .IsUnique();
+
+                    b.ToTable("AspNetUsers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_CrSlot", "\"CrSlot\" IS NULL OR (\"CrSlot\" IN (1, 2) AND \"ClassRoomId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("SmartAttendance.Web.Models.AppSetting", b =>
@@ -660,6 +672,9 @@ namespace SmartAttendance.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("SubjectId"));
 
+                    b.Property<int?>("ClassRoomId")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -685,10 +700,10 @@ namespace SmartAttendance.Migrations
 
                     b.HasKey("SubjectId");
 
-                    b.HasIndex("SubjectCode")
-                        .IsUnique();
-
                     b.HasIndex("SubjectName");
+
+                    b.HasIndex("ClassRoomId", "SubjectCode")
+                        .IsUnique();
 
                     b.ToTable("Subjects", null, t =>
                         {
@@ -706,6 +721,9 @@ namespace SmartAttendance.Migrations
 
                     b.Property<string>("ApplicationUserId")
                         .HasColumnType("text");
+
+                    b.Property<int?>("ClassRoomId")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -735,12 +753,9 @@ namespace SmartAttendance.Migrations
                     b.HasIndex("ApplicationUserId")
                         .IsUnique();
 
-                    b.HasIndex("Email")
-                        .IsUnique();
-
                     b.HasIndex("FullName");
 
-                    b.HasIndex("PhoneNumber")
+                    b.HasIndex("ClassRoomId", "PhoneNumber")
                         .IsUnique();
 
                     b.ToTable("Teachers", null, t =>
@@ -874,6 +889,16 @@ namespace SmartAttendance.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SmartAttendance.Models.ApplicationUser", b =>
+                {
+                    b.HasOne("SmartAttendance.Web.Models.ClassRoom", "ClassRoom")
+                        .WithMany()
+                        .HasForeignKey("ClassRoomId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ClassRoom");
+                });
+
             modelBuilder.Entity("SmartAttendance.Web.Models.AttendanceCorrection", b =>
                 {
                     b.HasOne("SmartAttendance.Web.Models.AttendanceSession", "AttendanceSession")
@@ -991,6 +1016,16 @@ namespace SmartAttendance.Migrations
                     b.Navigation("ClassRoom");
                 });
 
+            modelBuilder.Entity("SmartAttendance.Web.Models.Subject", b =>
+                {
+                    b.HasOne("SmartAttendance.Web.Models.ClassRoom", "ClassRoom")
+                        .WithMany()
+                        .HasForeignKey("ClassRoomId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ClassRoom");
+                });
+
             modelBuilder.Entity("SmartAttendance.Web.Models.Teacher", b =>
                 {
                     b.HasOne("SmartAttendance.Models.ApplicationUser", "ApplicationUser")
@@ -998,7 +1033,14 @@ namespace SmartAttendance.Migrations
                         .HasForeignKey("SmartAttendance.Web.Models.Teacher", "ApplicationUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("SmartAttendance.Web.Models.ClassRoom", "ClassRoom")
+                        .WithMany()
+                        .HasForeignKey("ClassRoomId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("ApplicationUser");
+
+                    b.Navigation("ClassRoom");
                 });
 
             modelBuilder.Entity("SmartAttendance.Web.Models.TeacherAssignment", b =>
