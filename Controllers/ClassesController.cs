@@ -1,61 +1,117 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using SmartAttendance.Web.Data;
+using SmartAttendance.Web.Authorization;
 using SmartAttendance.Web.Infrastructure;
-using SmartAttendance.Web.Models;
+using SmartAttendance.Web.Services.Interfaces;
 using SmartAttendance.Web.ViewModels;
 
 namespace SmartAttendance.Web.Controllers;
 
-[Authorize]
+[Authorize(Policy = PolicyNames.AdminOnly)]
 public class ClassesController : BaseController
 {
-    private readonly AppDbContext _db;
-    private readonly ILogger<ClassesController> _logger;
+    private const int PageSize = 10;
+    private readonly IClassRoomService _classes;
 
-    public ClassesController(AppDbContext db, ILogger<ClassesController> logger)
+    public ClassesController(IClassRoomService classes) => _classes = classes;
+
+    [HttpGet]
+    public async Task<IActionResult> Index(string? search, string? status, int page = 1, CancellationToken ct = default)
     {
-        _db = db;
-        _logger = logger;
+        var normalized = QueryHelpers.NormalizeStatus(status);
+        var vm = new ClassIndexViewModel
+        {
+            Search = search?.Trim(),
+            Status = normalized,
+            Result = await _classes.ListAsync(search, normalized, page, PageSize, ct)
+        };
+        return View(vm);
     }
 
     [HttpGet]
-    public async Task<IActionResult> Create(CancellationToken ct)
+    public async Task<IActionResult> Details(int id, CancellationToken ct)
     {
-        var existing = await _db.CurrentClassAsync(ct);
-        if (existing is not null) return RedirectToAction("Index", "Students");
+        var vm = await _classes.GetDetailsAsync(id, ct);
+        return vm is null ? NotFound() : View(vm);
+    }
 
-        return View(new ClassesCreateInput());
+    [HttpGet]
+    public IActionResult Create()
+    {
+        var year = DateTime.Now.Year;
+        return View(new ClassFormViewModel
+        {
+            Section = "A",
+            Semester = 1,
+            AcademicYear = $"{year}-{year + 1}"
+        });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(ClassesCreateInput model, CancellationToken ct)
+    public async Task<IActionResult> Create(ClassFormViewModel model, CancellationToken ct)
     {
         if (!ModelState.IsValid) return View(model);
 
-        var existing = await _db.CurrentClassAsync(ct);
-        if (existing is not null) return RedirectToAction("Index", "Students");
-
-        _db.ClassRooms.Add(new ClassRoom
+        var result = await _classes.CreateAsync(model, ct);
+        if (!result.Succeeded)
         {
-            ClassName = model.ClassName.Trim(),
-            Section = model.Section.Trim(),
-            AcademicYear = model.AcademicYear.Trim(),
-            Semester = model.Semester
-        });
-
-        try
-        {
-            await _db.SaveChangesAsync(ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Class create failed");
-            ModelState.AddModelError(string.Empty, "Could not save the class: " + ex.GetBaseException().Message);
+            ModelState.AddModelError(string.Empty, result.Error!);
             return View(model);
         }
 
         SetSuccess($"Class '{model.ClassName.Trim()}' was created.");
-        return RedirectToAction("Index", "Students");
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Edit(int id, CancellationToken ct)
+    {
+        var vm = await _classes.GetFormAsync(id, ct);
+        return vm is null ? NotFound() : View(vm);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(int id, ClassFormViewModel model, CancellationToken ct)
+    {
+        if (id != model.Id) return BadRequest();
+        if (!ModelState.IsValid) return View(model);
+
+        var result = await _classes.UpdateAsync(model, ct);
+        if (result.IsNotFound) return NotFound();
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Error!);
+            return View(model);
+        }
+
+        SetSuccess("Class was updated.");
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> Activate(int id, CancellationToken ct) => ToggleAsync(id, true, ct);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> Deactivate(int id, CancellationToken ct) => ToggleAsync(id, false, ct);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        var result = await _classes.DeleteAsync(id, ct);
+        if (result.IsNotFound) return NotFound();
+
+        if (result.Succeeded) SetSuccess("Class was deleted.");
+        else SetError(result.Error!);
+
+        return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<IActionResult> ToggleAsync(int id, bool active, CancellationToken ct)
+    {
+        var result = await _classes.SetActiveAsync(id, active, ct);
+        if (result.IsNotFound) return NotFound();
+
+        SetSuccess(active ? "Class was activated." : "Class was deactivated.");
+        return RedirectToAction(nameof(Index));
     }
 }

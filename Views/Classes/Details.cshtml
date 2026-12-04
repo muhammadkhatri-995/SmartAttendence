@@ -1,0 +1,49 @@
+﻿@model SmartAttendance.Web.ViewModels.ClassDetailsViewModel
+@{
+    ViewData["Title"] = "Class details";
+}
+
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <div>
+                        <h4 class="mb-1">@Model.ClassName - @Model.Section</h4>
+                        <div class="text-muted">@Model.AcademicYear &middot; Semester @Model.Semester</div>
+                    </div>
+                    @if (Model.IsActive)
+                    {
+                        <span class="badge text-bg-success">Active</span>
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-secondary">Inactive</span>
+                    }
+                </div>
+
+                <dl class="row mb-4">
+                    <dt class="col-sm-5">Active students</dt>
+                    <dd class="col-sm-7">@Model.ActiveStudentCount</dd>
+
+                    <dt class="col-sm-5">Total students</dt>
+                    <dd class="col-sm-7">@Model.TotalStudentCount</dd>
+
+                    <dt class="col-sm-5">Teacher assignments</dt>
+                    <dd class="col-sm-7">@Model.AssignmentCount</dd>
+
+                    <dt class="col-sm-5">Created</dt>
+                    <dd class="col-sm-7">@Model.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</dd>
+
+                    <dt class="col-sm-5">Last updated</dt>
+                    <dd class="col-sm-7">@Model.UpdatedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</dd>
+                </dl>
+
+                <div class="d-flex gap-2">
+                    <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-primary">Edit</a>
+                    <a asp-action="Index" class="btn btn-outline-secondary">Back to classes</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
