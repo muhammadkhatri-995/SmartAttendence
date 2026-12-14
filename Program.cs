@@ -185,9 +185,12 @@ try
 
     app.UseAuthorization();
 
+    //app.MapControllerRoute(
+    //    name: "default",
+    //    pattern: "{controller=Home}/{action=Index}/{id?}");
     app.MapControllerRoute(
-        name: "default",
-        pattern: "{controller=Home}/{action=Index}/{id?}");
+    name: "default",
+    pattern: "{controller=Attendance}/{action=TakeAttendance}/{id?}");
 
     // ---------- Migration and Seeding ----------
     using (var scope = app.Services.CreateScope())
