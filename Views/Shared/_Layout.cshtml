@@ -101,6 +101,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#7c5cf0" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Smart Attendance" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <title>@ViewData["Title"] - Smart Attendance</title>
 
     <!-- Apply saved/system theme before first paint (prevents a light flash in dark mode) -->
@@ -545,16 +552,14 @@
             @RenderBody()
         </main>
     }
-    <partial name="_Footer" />
 
     <partial name="_ConfirmModal" />
-
-  
-
 
     <!-- JS CDNs -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+
+    <script src="~/js/pwa-register.js" asp-append-version="true"></script>
 
     <script>
         // Theme toggle (light / dark), remembered on this device
