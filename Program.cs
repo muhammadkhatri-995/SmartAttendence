@@ -189,8 +189,8 @@ try
     //    name: "default",
     //    pattern: "{controller=Home}/{action=Index}/{id?}");
     app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Attendance}/{action=TakeAttendance}/{id?}");
+        name: "default",
+        pattern: "{controller=Attendance}/{action=Index}/{id?}");
 
     // ---------- Migration and Seeding ----------
     using (var scope = app.Services.CreateScope())
