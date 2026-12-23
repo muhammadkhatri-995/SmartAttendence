@@ -3,7 +3,7 @@
   "name": "Smart Attendance",
   "short_name": "SmartAttendance",
   "description": "Smart Attendance Management System",
-  "start_url": "/",
+  "start_url": "/Attendance/Index",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

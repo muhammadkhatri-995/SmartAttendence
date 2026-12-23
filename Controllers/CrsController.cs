@@ -191,6 +191,75 @@ public class CrsController : BaseController
         return RedirectToAction(nameof(Index));
     }
 
+    // ---------- Edit ----------
+    [HttpGet]
+    public async Task<IActionResult> Edit(string id)
+    {
+        var user = await FindCrAsync(id);
+        if (user is null) return NotFound();
+
+        return View(new CrEditViewModel
+        {
+            UserId = user.Id,
+            FullName = user.FullName,
+            Email = user.Email ?? string.Empty
+        });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(string id, CrEditViewModel model)
+    {
+        if (id != model.UserId) return BadRequest();
+        if (!ModelState.IsValid) return View(model);
+
+        var user = await FindCrAsync(id);
+        if (user is null) return NotFound();
+
+        var email = model.Email.Trim();
+        user.FullName = model.FullName.Trim();
+        user.Email = email;
+        user.UserName = email;
+
+        try
+        {
+            var result = await _users.UpdateAsync(user);
+            if (!result.Succeeded)
+            {
+                foreach (var e in result.Errors) ModelState.AddModelError(string.Empty, e.Description);
+                return View(model);
+            }
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            ModelState.AddModelError(nameof(model.Email), "An account with this email already exists.");
+            return View(model);
+        }
+
+        _logger.LogInformation("Admin updated CR {UserId}", user.Id);
+        SetSuccess($"CR {user.FullName} updated.");
+        return RedirectToAction(nameof(Index));
+    }
+
+    // ---------- Delete ----------
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(string id)
+    {
+        var user = await FindCrAsync(id);
+        if (user is null) return NotFound();
+
+        var name = user.FullName;
+        var result = await _users.DeleteAsync(user);
+        if (!result.Succeeded)
+        {
+            SetError("Could not delete this CR account. Deactivate instead.");
+            return RedirectToAction(nameof(Index));
+        }
+
+        _logger.LogInformation("Admin deleted CR {UserId}", user.Id);
+        SetSuccess($"CR {name} deleted.");
+        return RedirectToAction(nameof(Index));
+    }
+
     // ---------- Reset password ----------
     [HttpGet]
     public async Task<IActionResult> ResetPassword(string id)

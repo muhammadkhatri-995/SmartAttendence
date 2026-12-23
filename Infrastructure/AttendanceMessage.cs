@@ -16,7 +16,7 @@ public static class AttendanceMessage
         sb.AppendLine($"Total: {total}");
         sb.AppendLine($"Present: {present}");
         sb.AppendLine($"Absent: {rolls.Count}");
-        sb.Append("Absent roll numbers: ").Append(rolls.Count == 0 ? "None" : string.Join(", ", rolls));
+        sb.Append("Absent roll numbers: ").Append(rolls.Count == 0 ? "None" : string.Join(", ", rolls.Select(r => $"*{r}*")));
         return sb.ToString();
     }
 

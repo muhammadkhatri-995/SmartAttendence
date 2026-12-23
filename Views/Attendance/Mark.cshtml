@@ -411,6 +411,16 @@ else
             </div>
         </div>
 
+        <!-- Quick bulk actions -->
+        <div class="d-flex flex-wrap gap-2 mb-3" data-anim>
+            <button type="button" id="btnAllPresent" class="btn btn-success btn-sm px-3 fw-semibold">
+                <i class="bi bi-check-all me-1" aria-hidden="true"></i>All Present
+            </button>
+            <button type="button" id="btnAllAbsent" class="btn btn-danger btn-sm px-3 fw-semibold">
+                <i class="bi bi-x-octagon me-1" aria-hidden="true"></i>All Absent
+            </button>
+        </div>
+
         <div class="mark-hint" role="note" data-anim>
             <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
             <span>Everyone is <strong>present</strong> by default. <strong>Tap a roll number to mark it absent</strong> (it turns red).</span>
@@ -542,20 +552,31 @@ else
                 }
             });
 
-            document.getElementById('resetAll').addEventListener('click', function () {
-                var boxes = form.querySelectorAll('.absent-box:checked');
-                boxes.forEach(function (b) { b.checked = false; });
+            function setAllBoxes(absent) {
+                var boxes = form.querySelectorAll('.absent-box');
+                var changed = [];
+                boxes.forEach(function (b) {
+                    if (b.checked !== absent) {
+                        b.checked = absent;
+                        changed.push(b.nextElementSibling);
+                    }
+                });
                 update(true);
-                if (hasAnime && boxes.length) {
+                if (hasAnime && changed.length) {
                     anime({
-                        targets: Array.prototype.map.call(boxes, function (b) { return b.nextElementSibling; }),
+                        targets: changed,
                         scale: [0.9, 1],
-                        delay: anime.stagger(25),
-                        duration: 400,
+                        delay: anime.stagger(20),
+                        duration: 380,
                         easing: 'easeOutBack'
                     });
                 }
-            });
+            }
+
+            document.getElementById('btnAllPresent').addEventListener('click', function () { setAllBoxes(false); });
+            document.getElementById('btnAllAbsent').addEventListener('click', function () { setAllBoxes(true); });
+
+            document.getElementById('resetAll').addEventListener('click', function () { setAllBoxes(false); });
 
             // Entrance animation
             if (!hasAnime) { showAll(); return; }

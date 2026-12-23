@@ -71,6 +71,7 @@
                         </td>
                         <td class="text-end text-nowrap">
                             <div class="d-inline-flex gap-1">
+                                <a asp-action="Edit" asp-route-id="@c.UserId" class="btn btn-sm btn-outline-secondary">Edit</a>
                                 <a asp-action="ResetPassword" asp-route-id="@c.UserId" class="btn btn-sm btn-outline-primary">Reset password</a>
 
                                 @if (c.IsActive)
@@ -86,6 +87,11 @@
                                         <button type="submit" class="btn btn-sm btn-outline-success">Activate</button>
                                     </form>
                                 }
+
+                                <form asp-action="Delete" asp-route-id="@c.UserId" method="post" class="d-inline"
+                                      data-confirm="Permanently delete @c.FullName? This cannot be undone.">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
                             </div>
                         </td>
                     </tr>

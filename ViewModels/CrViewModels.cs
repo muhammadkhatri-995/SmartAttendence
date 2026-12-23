@@ -60,6 +60,21 @@ public class CrCreateViewModel
     public List<SelectListItem> Classes { get; set; } = new();
 }
 
+public class CrEditViewModel
+{
+    public string UserId { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Full name is required.")]
+    [StringLength(150)]
+    [Display(Name = "Full name")]
+    public string FullName { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Email is required.")]
+    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+    [StringLength(256)]
+    public string Email { get; set; } = string.Empty;
+}
+
 public class CrResetPasswordViewModel
 {
     [Required]
